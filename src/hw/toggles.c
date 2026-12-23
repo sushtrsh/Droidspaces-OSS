@@ -250,8 +250,6 @@ static void setup_dev_block(const char *dev_dir, const char *list) {
     }
     if (!comma)
       break;
-    if (!comma[1])
-      return -1;
     p = comma + 1;
   }
 }
@@ -370,8 +368,6 @@ static void sys_pin_block(const char *list) {
     }
     if (!comma)
       break;
-    if (!comma[1])
-      return -1;
     p = comma + 1;
   }
 }
