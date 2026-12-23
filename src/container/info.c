@@ -93,6 +93,10 @@ int show_info(struct ds_config *cfg, int trust_cfg_pid) {
   ds_cgroup_get_limits(cfg->container_name, &lim_mem, &lim_quota, &lim_period,
                        &lim_pids, &swap_capped);
   int swap_allowed = !swap_capped;
+  char cpuset[DS_CPUSET_LEN] = "";
+  if (cfg->cpuset_cpus[0])
+    ds_cgroup_get_cpuset(cfg->container_name, cfg->cpuset_cpus, cpuset,
+                         sizeof(cpuset));
 
   /* The acronym stays upper case in the output, the config file has nat. */
   const char *net =
@@ -181,13 +185,14 @@ int show_info(struct ds_config *cfg, int trust_cfg_pid) {
                   &first);
 
     ds_json_int("volatile_mode", cfg->volatile_mode, &first);
+    ds_json_int("unprivileged", cfg->unprivileged, &first);
     ds_json_int("force_cgroup_v1", cfg->force_cgroupv1, &first);
     /* 0 is unlimited */
     ds_json_int("memory_limit", lim_mem, &first);
     ds_json_int("cpu_quota", lim_quota, &first);
     ds_json_int("cpu_period", lim_period, &first);
+    ds_json_str("cpuset_cpus", cpuset, &first);
     ds_json_int("pids_limit", lim_pids, &first);
-    ds_json_int("swap_allowed", swap_allowed, &first);
     ds_json_int("sandboxing_allowed", cfg->sandboxing_allowed, &first);
     ds_json_int("vts_allowed", cfg->allow_vts, &first);
     ds_json_int("foreground_mode", cfg->foreground, &first);
@@ -410,6 +415,11 @@ int show_info(struct ds_config *cfg, int trust_cfg_pid) {
       feat_count++;
     }
 
+    if (cfg->unprivileged) {
+      printf("  Unprivileged: enabled (user namespace)\n");
+      feat_count++;
+    }
+
     /* 12. Cgroup v1 */
     if (cfg->force_cgroupv1) {
       printf("  " C_RED "Force Cgroup V1:" C_RESET " yes\n");
@@ -460,7 +470,7 @@ int show_info(struct ds_config *cfg, int trust_cfg_pid) {
 
     /* Resource limits in force. Live usage only for the info command: right
      * after a start or restart there is nothing meaningful to report yet. */
-    if (lim_mem || lim_quota || lim_pids) {
+    if (lim_mem || lim_quota || lim_pids || cpuset[0]) {
       long long mu = -1, cache = 0, cu = -1, pu = -1;
       if (!trust_cfg_pid)
         ds_cgroup_get_usage(cfg->container_name, &mu, &cache, &cu, &pu);
@@ -490,6 +500,8 @@ int show_info(struct ds_config *cfg, int trust_cfg_pid) {
                  ((double)cu / 1e6 / (double)uptime) / cores * 100.0);
         printf("\n");
       }
+      if (cpuset[0])
+        printf("  CPUs   : %s\n", cpuset);
       if (lim_pids) {
         printf("  PIDs   : %lld", lim_pids);
         if (pu >= 0)

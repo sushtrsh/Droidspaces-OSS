@@ -8,7 +8,6 @@
     <string name="close">關閉</string>
     <string name="about_description">適用於Android的LXC風格容器管理器</string>
     <string name="amoled_mode_description">為OLED螢幕提供純黑背景</string>
-    <string name="review_configuration">查看配置</string>
     <string name="developer_ravindu644_role">維護者</string>
     <string name="save_changes">儲存變更</string>
     <string name="view_logs">查看日誌</string>
@@ -35,7 +34,6 @@
     <string name="kernel">核心</string>
     <string name="failed_to_action">失敗%1$s %2$s</string>
     <string name="add_upstream_interface">新增上游網路介面</string>
-    <string name="container_information">容器資訊</string>
     <string name="edit_container_title">編輯容器：%1$s</string>
     <string name="select_user">選擇使用者</string>
     <string name="container_setup">容器設定</string>
@@ -91,7 +89,7 @@
     <string name="hardware_access">硬體存取</string>
     <string name="back">返回</string>
     <string name="start_container_first">請先啟動容器以便在此處查看</string>
-    <string name="daemon_mode_description">將 Droidspaces 作為持久的系統級守護程序運行，以繞過來自 Magisk/APatch、GrapheneOS 等的 seccomp 限制。這允許透過從用戶獲取空間並運行命令來實現高權限操作。 （重啟後生效）</string>
+    <string name="daemon_mode_description">將 Droidspaces 作為持久的系統級守護程序運行，以繞過來自 Magisk及APatch的 seccomp 限制。這允許透過從用戶獲取空間並運行命令來實現高權限操作。 （重啟後生效）</string>
     <string name="start">啟動</string>
     <string name="maximum_size_512gb">最大容量為512 GB</string>
     <string name="container_name_label">容器名稱 *</string>
@@ -179,11 +177,9 @@
     <string name="language">語言</string>
     <string name="systemd">Systemd</string>
     <string name="search">搜尋</string>
-    <string name="backend_corrupted">後端：已損壞</string>
     <string name="termux_x11">配置 Termux:X11</string>
     <string name="backend_update_available">後端：可升級</string>
     <string name="architecture">架構</string>
-    <string name="image_size">映像檔大小</string>
     <string name="follow_system_theme">遵循系統主題</string>
     <string name="manage">管理</string>
     <string name="run_at_boot_description">啟動時啟動容器</string>
@@ -676,4 +672,13 @@
     <string name="runit_services">Runit 服務</string>
     <string name="runit">runit</string>
     <string name="toggle_run_at_boot">切換 run-at-boot</string>
+    <string name="termux_x11_option">Termux:X11</string>
+    <string name="launch_x11_description">在Termux:X11 app中顯示X11桌面</string>
+    <string name="limit_pin">釘選至核心</string>
+    <string name="limit_pin_off">在任何核心上執行</string>
+    <string name="limit_pin_value">核心 %1$s</string>
+    <string name="limit_pin_intro">選擇容器要在哪些核心上執行。限制 CPU 決定了它能獲得多少時間，而這項設定則決定了它在何處執行。時脈較高的核心，效能也較強。若未指定，容器便可在任何核心上執行。</string>
+    <string name="limit_pin_core">核心 %1$d</string>
+    <string name="limit_pin_clock">最高可達 %1$s GHz</string>
+    <string name="limit_pin_requirement">CONFIG_CPUSETS，且核心命令列中未設定 cgroup_disable=cpuset</string>
 </resources>

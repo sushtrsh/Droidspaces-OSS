@@ -350,6 +350,7 @@ fun ContainerCard(
             // Compact Capability Tags
             val badges = remember(container) {
                 buildList {
+                    if (container.unprivileged) add("Unprivileged")
                     if (container.enableGpuMode) add("GPU")
                     if (container.enableHwAccess) add("HW")
                     if (container.enableAndroidStorage) add("Storage")

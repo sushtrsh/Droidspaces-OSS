@@ -43,7 +43,6 @@
     <string name="backend_installed">بک‌اند: نصب شد</string>
     <string name="backend_update_available">بک‌اند: به‌روزرسانی موجود است</string>
     <string name="backend_not_installed">بک‌اند: نصب‌نشده</string>
-    <string name="backend_corrupted">بک‌اند: آسیب‌دیده</string>
     <string name="root_unavailable">دسترسی روت ناموجود است.</string>
     <string name="grant_root_message">برای ادامه کاوش در droidspaces، دسترسی روت را اعطا کنید!</string>
     <string name="unknown">ناشناس</string>
@@ -155,7 +154,6 @@
     <string name="privileged_option">دارای دسترسی ویژه</string>
     <string name="userns_option">سندباکسینگ</string>
     <string name="installation_setup_summary">خلاصه عملیات نصب</string>
-    <string name="review_configuration">بررسی پیکربندی</string>
     <string name="tarball_label">Tarball</string>
     <string name="directory_label">پوشه</string>
     <string name="installation_path_label">مسیر نصب</string>

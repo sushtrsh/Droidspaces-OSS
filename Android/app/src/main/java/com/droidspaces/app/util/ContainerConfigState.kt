@@ -38,6 +38,8 @@ data class ContainerConfigState(
     val selinuxPermissive: Boolean = false,
     val allowSandboxing: Boolean = false,
     val volatileMode: Boolean = false,
+    /** Read by the form to turn off what a user namespace cannot have. No control changes it. */
+    val unprivileged: Boolean = false,
     val bindMounts: List<BindMount> = emptyList(),
     val dnsServers: String = "",
     val runAtBoot: Boolean = false,
@@ -61,6 +63,7 @@ data class ContainerConfigState(
     val memoryLimit: Long = 0,
     val cpuQuota: Long = 0,
     val pidsLimit: Long = 0,
+    val cpusetCpus: String = "",
     val allowSwap: Boolean = false,
 )
 
@@ -151,6 +154,7 @@ fun ContainerInfo.toConfigState(): ContainerConfigState {
         selinuxPermissive = selinuxPermissive,
         allowSandboxing = allowSandboxing,
         volatileMode = volatileMode,
+        unprivileged = unprivileged,
         bindMounts = bindMounts,
         dnsServers = dnsServers,
         runAtBoot = runAtBoot,
@@ -174,6 +178,7 @@ fun ContainerInfo.toConfigState(): ContainerConfigState {
         memoryLimit = memoryLimit,
         cpuQuota = cpuQuota,
         pidsLimit = pidsLimit,
+        cpusetCpus = cpusetCpus,
         allowSwap = allowSwap,
     )
 }
@@ -207,6 +212,7 @@ fun ContainerInfo.withConfig(state: ContainerConfigState): ContainerInfo = copy(
     selinuxPermissive = state.selinuxPermissive,
     allowSandboxing = state.allowSandboxing,
     volatileMode = state.volatileMode,
+    unprivileged = state.unprivileged,
     bindMounts = state.bindMounts,
     dnsServers = state.dnsServers,
     runAtBoot = state.runAtBoot,
@@ -226,5 +232,6 @@ fun ContainerInfo.withConfig(state: ContainerConfigState): ContainerInfo = copy(
     memoryLimit = state.memoryLimit,
     cpuQuota = state.cpuQuota,
     pidsLimit = state.pidsLimit,
+    cpusetCpus = state.cpusetCpus,
     allowSwap = state.allowSwap,
 )

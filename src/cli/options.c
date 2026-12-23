@@ -134,6 +134,7 @@ const struct option long_options[] = {
     {"allow-sandboxing", no_argument, 0, 279},
     {"allow-userns", no_argument, 0, 279}, /* old name, kept for scripts */
     {"allow-vts", no_argument, 0, 278},
+    {"unprivileged", no_argument, 0, 289},
     {"allow-swap", no_argument, 0, 284},
     {"volatile", no_argument, 0, 'V'},
     {"bind-mount", required_argument, 0, 'B'},
@@ -150,15 +151,15 @@ const struct option long_options[] = {
     {"privileged", required_argument, 0, 264},
     {"nat-ip", required_argument, 0, 262},
     {"gpu", no_argument, 0, 263},
-    {"dev-input", no_argument, 0, 285},
-    {"dev-usb", no_argument, 0, 286},
-    {"dev-sensors", no_argument, 0, 287},
-    {"firmware", no_argument, 0, 288},
-    {"dev-block", required_argument, 0, 289},
-    {"dev-snd", no_argument, 0, 290},
-    {"dev-video", no_argument, 0, 291},
-    {"dev-bt", no_argument, 0, 292},
-    {"dev-serial", no_argument, 0, 293},
+    {"dev-input", no_argument, 0, 294},
+    {"dev-usb", no_argument, 0, 295},
+    {"dev-sensors", no_argument, 0, 296},
+    {"firmware", no_argument, 0, 297},
+    {"dev-block", required_argument, 0, 298},
+    {"dev-snd", no_argument, 0, 299},
+    {"dev-video", no_argument, 0, 300},
+    {"dev-bt", no_argument, 0, 301},
+    {"dev-serial", no_argument, 0, 302},
     {"virgl", no_argument, 0, 270},
     {"virgl-flags", required_argument, 0, 272},
     {"pulse-audio", no_argument, 0, 273},
@@ -174,10 +175,125 @@ const struct option long_options[] = {
     {"json", no_argument, 0, 265},
     {"memory", required_argument, 0, 266},
     {"cpus", required_argument, 0, 267},
+    {"cpuset-cpus", required_argument, 0, 285},
     {"pids-limit", required_argument, 0, 268},
     {"init", required_argument, 0, 269},
-    {"help", no_argument, 0, 'v'},
+    {"help", no_argument, 0, 286},
+    {"version", no_argument, 0, 287},
+    {"all", no_argument, 0, 288},
     {0, 0, 0, 0}};
+
+/* Levenshtein distance, enough to catch a typo in a command or flag name.
+ * Past 63 characters it calls the two unrelated. */
+static size_t edit_distance(const char *a, const char *b) {
+  size_t la = strlen(a), lb = strlen(b), row[64];
+  if (la >= 64 || lb >= 64)
+    return SIZE_MAX;
+  for (size_t j = 0; j <= lb; j++)
+    row[j] = j;
+  for (size_t i = 1; i <= la; i++) {
+    size_t diag = row[0];
+    row[0] = i;
+    for (size_t j = 1; j <= lb; j++) {
+      size_t up = row[j], best = diag + (a[i - 1] != b[j - 1]);
+      if (up + 1 < best)
+        best = up + 1;
+      if (row[j - 1] + 1 < best)
+        best = row[j - 1] + 1;
+      row[j] = best;
+      diag = up;
+    }
+  }
+  return row[lb];
+}
+
+/* Keep cand in *best if it is the closest typo of word so far: at most two
+ * edits, and fewer than word has letters, so "x" never turns into "pid". */
+static void closer(const char *word, const char *cand, const char **best,
+                   size_t *best_d) {
+  size_t d = edit_distance(word, cand);
+  if (d <= 2 && d < strlen(word) && d < *best_d) {
+    *best = cand;
+    *best_d = d;
+  }
+}
+
+/* getopt returned '?' with opterr off. Say which mistake it was. optopt is 0
+ * for an unknown or ambiguous long option, which getopt has already stepped
+ * past, and otherwise the option's val: an unknown short letter, or a known
+ * option missing its value or given one it does not take. */
+void ds_report_bad_option(char **argv, const char *prog) {
+  if (optopt) {
+    const struct option *o = long_options;
+    while (o->name && o->val != optopt)
+      o++;
+    /* No table entry: an unknown letter, ':' from the optstring syntax, or
+     * a non-ASCII one, which musl hands back above 255 and cannot be printed
+     * as a char */
+    if (!o->name || (optopt < 256 && !strchr(DS_OPTSTRING, optopt))) {
+      if (optopt < 127 && isgraph(optopt))
+        ds_error("Unknown option: -%c. Run '%s help' for usage.", optopt, prog);
+      else
+        ds_error("Unknown option. Run '%s help' for usage.", prog);
+    } else if (o->has_arg == no_argument)
+      ds_error("--%s takes no value", o->name);
+    else if (optopt < 256)
+      ds_error("--%s (-%c) needs a value", o->name, optopt);
+    else
+      ds_error("--%s needs a value", o->name);
+    return;
+  }
+
+  /* "--name=value" or "--name", the value is not part of the mistake */
+  char word[64];
+  const char *arg = argv[optind - 1] + 2;
+  snprintf(word, sizeof(word), "%.*s", (int)strcspn(arg, "="), arg);
+  size_t len = strlen(word);
+  char matches[512] = "";
+  const char *best = NULL;
+  size_t best_d = SIZE_MAX;
+  int count = 0;
+  for (const struct option *o = long_options; o->name; o++) {
+    if (strncmp(o->name, word, len) == 0) {
+      count++;
+      size_t used = strlen(matches);
+      snprintf(matches + used, sizeof(matches) - used, "%s--%s",
+               used ? ", " : "", o->name);
+    }
+    closer(word, o->name, &best, &best_d);
+  }
+
+  if (count > 1)
+    ds_error("Ambiguous option: --%.*s could be %s", (int)len, word, matches);
+  else if (best)
+    ds_error("Unknown option: --%.*s. Did you mean --%s?", (int)len, word,
+             best);
+  else
+    ds_error("Unknown option: --%.*s. Run '%s help' for usage.", (int)len, word,
+             prog);
+}
+
+/* Every command main dispatches. A new one goes here and in usage.c. */
+static const char *const commands[] = {
+    "start", "stop",  "restart", "enter",   "run",  "info",   "pid", "show",
+    "scan",  "check", "help",    "version", "mode", "daemon", NULL};
+
+/* 0 for a known command. Otherwise one line naming the closest real one, or
+ * where to look, and -1, before anything needs root or the daemon. */
+int ds_check_command(const char *cmd, const char *prog) {
+  const char *best = NULL;
+  size_t best_d = SIZE_MAX;
+  for (const char *const *c = commands; *c; c++) {
+    if (strcmp(cmd, *c) == 0)
+      return 0;
+    closer(cmd, *c, &best, &best_d);
+  }
+  if (best)
+    ds_error("Unknown command: '%s'. Did you mean '%s'?", cmd, best);
+  else
+    ds_error("Unknown command: '%s'. Run '%s help' for usage.", cmd, prog);
+  return -1;
+}
 
 /* The command word in argv: the first argument that is neither an option nor
  * the value one takes, found with the real option table so a flag without a
@@ -199,7 +315,7 @@ const char *ds_command_word(int argc, char **argv) {
  * three-pass scheme, and restart runs it a SECOND time over the same argv
  * after its post-stop workspace config reload, so every case here must stay
  * idempotent and must never write into argv. Returns 0 on success, -1 on a
- * bad flag value, 1 when help was printed. */
+ * bad flag value. */
 int ds_apply_cli_overrides(int argc, char **argv, struct ds_config *cfg,
                            int strict) {
   int opt;
@@ -251,6 +367,13 @@ int ds_apply_cli_overrides(int argc, char **argv, struct ds_config *cfg,
       safe_strncpy(cfg->hostname, optarg, sizeof(cfg->hostname));
       break;
     case 'E':
+      /* The loader refuses the same paths, so one saved here would be gone
+       * from the next start */
+      if (!validate_bind_destination(optarg)) {
+        ds_error("--env needs an absolute path with no '.' or '..': %s",
+                 optarg);
+        return -1;
+      }
       safe_strncpy(cfg->env_file, optarg, sizeof(cfg->env_file));
       break;
     case 'u':
@@ -330,6 +453,9 @@ int ds_apply_cli_overrides(int argc, char **argv, struct ds_config *cfg,
     case 278:
       cfg->allow_vts = 1;
       break;
+    case 289:
+      cfg->unprivileged = 1;
+      break;
     case 284:
       cfg->allow_swap = 1;
       break;
@@ -353,9 +479,6 @@ int ds_apply_cli_overrides(int argc, char **argv, struct ds_config *cfg,
         return -1;
       break;
     }
-    case 'v':
-      print_usage();
-      return 1;
     case 257: {
       int mode = ds_parse_net_mode(optarg);
       if (mode < 0) {
@@ -425,19 +548,19 @@ int ds_apply_cli_overrides(int argc, char **argv, struct ds_config *cfg,
        * already does full GPU wiring). */
       cfg->gpu_mode = 1;
       break;
-    case 285:
+    case 294:
       cfg->dev_input = 1;
       break;
-    case 286:
+    case 295:
       cfg->dev_usb = 1;
       break;
-    case 287:
+    case 296:
       cfg->dev_sensors = 1;
       break;
-    case 288:
+    case 297:
       cfg->hw_firmware = 1;
       break;
-    case 289:
+    case 298:
       /* --dev-block=/dev/sda1,/dev/block/mmcblk1p1: only these disks. An
        * empty value clears the list. */
       if (ds_dev_block_validate(optarg) < 0) {
@@ -448,16 +571,16 @@ int ds_apply_cli_overrides(int argc, char **argv, struct ds_config *cfg,
       }
       safe_strncpy(cfg->dev_block, optarg, sizeof(cfg->dev_block));
       break;
-    case 290:
+    case 299:
       cfg->dev_snd = 1;
       break;
-    case 291:
+    case 300:
       cfg->dev_video = 1;
       break;
-    case 292:
+    case 301:
       cfg->dev_bt = 1;
       break;
-    case 293:
+    case 302:
       cfg->dev_serial = 1;
       break;
     case 265:
@@ -510,6 +633,15 @@ int ds_apply_cli_overrides(int argc, char **argv, struct ds_config *cfg,
       cfg->pids_limit = p;
       break;
     }
+    case 285:
+      if (!ds_valid_cpu_list(optarg)) {
+        ds_error("--cpuset-cpus: expected CPU numbers and ranges, e.g. 0-3,6, "
+                 "under %d characters: %s",
+                 DS_CPUSET_LEN, optarg);
+        return -1;
+      }
+      safe_strncpy(cfg->cpuset_cpus, optarg, sizeof(cfg->cpuset_cpus));
+      break;
     case 269:
       if (strchr(optarg, ' ')) {
         ds_error("--init: path cannot contain spaces: %s", optarg);

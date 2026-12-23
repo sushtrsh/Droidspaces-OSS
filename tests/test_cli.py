@@ -1,11 +1,12 @@
-"""Commands that need no container: version, help, docs, mode, check, scan, argument validation."""
+"""Commands that need no container: version, help, mode, check, scan, argument validation."""
 
 import os
 import re
+import shutil
 import subprocess
 import unittest
 
-from dstest import DS, Container, DsTest, ds, ds_json, require_daemon, tree_version
+from dstest import CACHE, DS, Container, DsTest, ds, ds_json, require_daemon, tree_version
 
 
 def setUpModule():
@@ -16,25 +17,19 @@ class Cli(DsTest):
     def test_version_matches_tree(self):
         # The daemon serves every command with the installed binary, so a stale install fails here first.
         self.assertEqual(ds("version", check=True).stdout.strip(), "v" + tree_version())
+        self.assertEqual(ds("--version", check=True).stdout.strip(), "v" + tree_version())
 
     def test_help_lists_every_command(self):
         out = ds("help", check=True).stdout
         self.assertTrue(out.startswith("Droidspaces v"), out[:80])
         self.assertIn("Usage: droidspaces [options] <command> [args]", out)
-        for cmd in ("start", "stop", "restart", "enter", "run", "info", "pid", "show", "scan", "check", "docs", "help", "version", "daemon"):
+        for cmd in ("start", "stop", "restart", "enter", "run", "info", "pid", "show", "scan", "check", "help", "version", "daemon", "mode"):
             self.assertRegex(out, re.compile(rf"^\s+{cmd}\b", re.M), f"{cmd} missing from help")
         for flag in ("--rootfs", "--rootfs-img", "--name", "--hostname", "--conf", "--net", "--gateway", "--macvlan-parent",
                      "--nat-ip", "--upstream", "--port", "--dns", "--disable-ipv6", "--hw-access", "--gpu", "--x11",
-                     "--memory", "--allow-swap", "--cpus", "--pids-limit", "--privileged", "--allow-sandboxing",
-                     "--allow-vts", "--foreground", "--init", "--user", "--stdin", "--env", "--bind", "--reset", "--json"):
+                     "--memory", "--allow-swap", "--cpus", "--cpuset-cpus", "--pids-limit", "--privileged", "--allow-sandboxing",
+                     "--allow-vts", "--foreground", "--init", "--user", "--stdin", "--env", "--bind", "--reset", "--json", "--version"):
             self.assertIn(flag, out, f"{flag} missing from help")
-
-    def test_docs_print_every_page_without_a_tty(self):
-        out = ds("docs", check=True).stdout
-        lines = [l for l in out.splitlines() if l.strip()]
-        self.assertGreater(len(lines), 100)
-        for topic in ("--rootfs", "--net", "--privileged", "--bind"):
-            self.assertIn(topic, out)
 
     def test_mode_is_daemon(self):
         self.assertEqual(ds("mode", check=True).stdout.strip(), "daemon")
@@ -45,8 +40,10 @@ class Cli(DsTest):
         self.assertEqual(d["kernel_version"], 1)
         self.assertIn("requirements_met", d)
         self.assertIn(tree_version(), d["version"])
-        for probe in ("pid_ns", "mnt_ns", "net_ns", "cgroup2", "veth", "bridge", "seccomp", "overlayfs"):
+        for probe in ("pid_ns", "mnt_ns", "net_ns", "cgroup2", "veth", "bridge", "seccomp", "overlayfs", "cpu_pinning", "idmapped_binds"):
             self.assertIn(d[probe], (0, 1), probe)
+        # The probe asks for a real filter; every kernel this suite runs on has seccomp filters
+        self.assertEqual(d["seccomp"], 1)
 
     def test_check_human(self):
         p = ds("check", check=True)
@@ -64,13 +61,56 @@ class Cli(DsTest):
 
     def test_unknown_command(self):
         p = ds("frobnicate")
-        self.assertNotEqual(p.returncode, 0)
-        self.assertIn("Unknown command", p.stdout + p.stderr)
+        self.assertEqual(p.returncode, 2)
+        self.assertIn("Unknown command: 'frobnicate'", p.stderr)
+        self.assertIn("help", p.stderr)
+        self.assertEqual(p.stdout, "")
+
+    def test_typo_suggests_the_real_spelling(self):
+        self.assertIn("Did you mean 'start'?", ds("strat").stderr)
+        self.assertIn("Did you mean --name?", ds("--nmae=x", "start").stderr)
+
+    def test_option_mistakes_are_named(self):
+        # Each case once printed "Unknown or incomplete option", --memory with
+        # a raw byte where the letter should be
+        for args, msg in ((["--v"], "Ambiguous option: --v could be --volatile, --virgl"),
+                          (["--memory"], "--memory needs a value"),
+                          (["-n"], "--name (-n) needs a value"),
+                          (["--json=1", "show"], "--json takes no value"),
+                          (["-v"], "Unknown option: -v"),
+                          (["-:"], "Unknown option: -:")):
+            p = ds(*args)
+            self.assertEqual(p.returncode, 2, args)
+            self.assertIn(msg, p.stderr, args)
+
+    def test_all_goes_with_stop_only(self):
+        for args in (["--all", "start"], ["--all", "show"], ["--name=x", "--all", "stop"], ["--all"]):
+            p = ds(*args)
+            self.assertEqual(p.returncode, 2, args)
+        self.assertIn("--all goes with 'stop' alone", ds("--all", "restart").stderr)
+
+    def test_no_command_and_help_need_no_root(self):
+        # Without the daemon, a user who is not root hit the root gate before these
+        env = dict(os.environ, DS_NO_PROXY="1")
+        p = subprocess.run([DS], capture_output=True, text=True, env=env, timeout=60)
+        self.assertEqual(p.returncode, 2)
+        self.assertIn("Missing command", p.stderr)
+        p = subprocess.run([DS, "--help"], capture_output=True, text=True, env=env, timeout=60)
+        self.assertEqual(p.returncode, 0, p.stderr)
+        self.assertIn("Usage: droidspaces", p.stdout)
+        p = subprocess.run([DS, "--version"], capture_output=True, text=True, env=env, timeout=60)
+        self.assertEqual(p.returncode, 0, p.stderr)
+        self.assertTrue(p.stdout.startswith("v"), p.stdout)
+
+    def test_cpuset_cpus_takes_only_a_cpu_list(self):
+        # The value goes into container.config, so a newline must never get through
+        for value in ("0\nnet_mode=host", "1 2", "a"):
+            self.assertNotEqual(ds(f"--cpuset-cpus={value}", "version").returncode, 0, value)
 
     def test_unknown_option_is_rejected(self):
         # A misspelt flag must not be dropped on the floor.
         p = ds("--bogus-option", "version")
-        self.assertNotEqual(p.returncode, 0)
+        self.assertEqual(p.returncode, 2)
 
     def test_daemon_needs_root(self):
         p = ds("daemon")
@@ -81,6 +121,16 @@ class Cli(DsTest):
         env = dict(os.environ, DS_NO_PROXY="1")
         p = subprocess.run([DS, "check"], capture_output=True, text=True, env=env, timeout=60)
         self.assertEqual(p.returncode, 0, p.stderr)
+
+    def test_long_argv0_is_not_truncated(self):
+        # A build in a nested checkout runs by a path past 64 bytes; prog_name must hold all of it
+        link = CACHE / ("x" * 80) / "droidspaces"
+        link.parent.mkdir(parents=True, exist_ok=True)
+        link.unlink(missing_ok=True)
+        link.symlink_to(shutil.which(DS) or DS)
+        p = subprocess.run([str(link), "version"], capture_output=True, text=True, timeout=60)
+        self.assertEqual(p.returncode, 0, p.stderr)
+        self.assertNotIn("String truncation", p.stdout + p.stderr)
 
     def test_scan_runs_without_containers(self):
         p = ds("scan", check=True)

@@ -16,6 +16,7 @@ import androidx.compose.material.icons.automirrored.filled.VolumeUp
 import androidx.compose.material.icons.filled.AutoDelete
 import androidx.compose.material.icons.filled.Bluetooth
 import androidx.compose.material.icons.filled.Cable
+import androidx.compose.material.icons.filled.Shield
 import androidx.compose.material.icons.filled.Code
 import androidx.compose.material.icons.filled.Cyclone
 import androidx.compose.material.icons.filled.DesktopWindows
@@ -31,6 +32,7 @@ import androidx.compose.material.icons.filled.Memory
 import androidx.compose.material.icons.filled.SwapVert
 import androidx.compose.material.icons.filled.NetworkCheck
 import androidx.compose.material.icons.filled.PowerSettingsNew
+import androidx.compose.material.icons.filled.PushPin
 import androidx.compose.material.icons.filled.Public
 import androidx.compose.material.icons.filled.Security
 import androidx.compose.material.icons.filled.Sensors
@@ -87,11 +89,15 @@ import com.droidspaces.app.util.ValidationUtils
  * its action button, and only shown here so the network row can say why Save
  * is blocked.
  */
+private fun seccompOff(privileged: String) =
+    privilegedTags(privileged).let { "noseccomp" in it || "full" in it }
+
 @Composable
 fun ContainerConfigForm(
     state: ContainerConfigState,
     onStateChange: (ContainerConfigState) -> Unit,
     onOpenPage: (ConfigPage) -> Unit,
+    showTypeRow: Boolean = false,
     gatewayErrors: GatewayErrors,
     macvlanErrors: MacvlanErrors,
     collisionContainer: ContainerInfo?,
@@ -109,7 +115,7 @@ fun ContainerConfigForm(
     val tx11 = termux && ok("termux_x11")
     val gpu = state.enableGpuMode
 
-    val isSeccompDisabled = state.privilegedNoseccomp
+    val isSeccompDisabled = seccompOff(state.privileged)
     val usernsSupported = ok("user_ns")
 
     // One pass: drop what the kernel cannot do, then the seccomp rule, then a
@@ -117,8 +123,9 @@ fun ContainerConfigForm(
     // Keyed on gpu too, so turning GPU or Hardware Access off takes Anland
     // down with it instead of leaving it checked behind a greyed switch.
     LaunchedEffect(caps, isSeccompDisabled, state.netMode, gpu) {
-        var s = caps?.coerce(state) ?: state
-        if (isSeccompDisabled && usernsSupported) s = s.copy(allowSandboxing = true)
+        var s = HostCapabilities.coerce(caps, state)
+        // Asked of the corrected value: the pass above may just have cleared the flags.
+        if (seccompOff(s.privileged) && usernsSupported) s = s.copy(allowSandboxing = true)
         if (s != state) onStateChange(s)
     }
 
@@ -186,8 +193,10 @@ fun ContainerConfigForm(
         SwitchItem(
             icon = DsIcons.Logo,
             title = context.getString(R.string.android_storage),
-            summary = context.getString(R.string.android_storage_description),
+            summary = if (state.unprivileged) context.getString(R.string.not_available_unprivileged)
+                else context.getString(R.string.android_storage_description),
             checked = state.enableAndroidStorage,
+            enabled = !state.unprivileged,
             onCheckedChange = { clearFocus(); onStateChange(state.copy(enableAndroidStorage = it)) }
         )
         GroupDivider()
@@ -254,6 +263,7 @@ fun ContainerConfigForm(
             title = context.getString(R.string.dev_usb_access),
             summary = context.getString(R.string.dev_usb_access_description),
             checked = state.enableDevUsb,
+            enabled = !state.unprivileged,
             onCheckedChange = { clearFocus(); onStateChange(state.copy(enableDevUsb = it)) }
         )
         GroupDivider()
@@ -262,6 +272,7 @@ fun ContainerConfigForm(
             title = context.getString(R.string.dev_input_access),
             summary = context.getString(R.string.dev_input_access_description),
             checked = state.enableDevInput,
+            enabled = !state.unprivileged,
             onCheckedChange = { clearFocus(); onStateChange(state.copy(enableDevInput = it)) }
         )
         GroupDivider()
@@ -270,6 +281,7 @@ fun ContainerConfigForm(
             title = context.getString(R.string.dev_snd_access),
             summary = context.getString(R.string.dev_snd_access_description),
             checked = state.enableDevSnd,
+            enabled = !state.unprivileged,
             onCheckedChange = { clearFocus(); onStateChange(state.copy(enableDevSnd = it)) }
         )
         GroupDivider()
@@ -278,6 +290,7 @@ fun ContainerConfigForm(
             title = context.getString(R.string.dev_video_access),
             summary = context.getString(R.string.dev_video_access_description),
             checked = state.enableDevVideo,
+            enabled = !state.unprivileged,
             onCheckedChange = { clearFocus(); onStateChange(state.copy(enableDevVideo = it)) }
         )
         GroupDivider()
@@ -286,6 +299,7 @@ fun ContainerConfigForm(
             title = context.getString(R.string.dev_bt_access),
             summary = context.getString(R.string.dev_bt_access_description),
             checked = state.enableDevBt,
+            enabled = !state.unprivileged,
             onCheckedChange = { clearFocus(); onStateChange(state.copy(enableDevBt = it)) }
         )
         GroupDivider()
@@ -294,6 +308,7 @@ fun ContainerConfigForm(
             title = context.getString(R.string.dev_sensors_access),
             summary = context.getString(R.string.dev_sensors_access_description),
             checked = state.enableDevSensors,
+            enabled = !state.unprivileged,
             onCheckedChange = { clearFocus(); onStateChange(state.copy(enableDevSensors = it)) }
         )
         GroupDivider()
@@ -302,6 +317,7 @@ fun ContainerConfigForm(
             title = context.getString(R.string.dev_serial_access),
             summary = context.getString(R.string.dev_serial_access_description),
             checked = state.enableDevSerial,
+            enabled = !state.unprivileged,
             onCheckedChange = { clearFocus(); onStateChange(state.copy(enableDevSerial = it)) }
         )
         GroupDivider()
@@ -310,40 +326,24 @@ fun ContainerConfigForm(
             title = context.getString(R.string.firmware_access),
             summary = context.getString(R.string.firmware_access_description),
             checked = state.enableFirmware,
+            enabled = !state.unprivileged,
             onCheckedChange = { clearFocus(); onStateChange(state.copy(enableFirmware = it)) }
         )
         GroupDivider()
         SwitchItem(
             icon = Icons.Default.Devices,
             title = context.getString(R.string.hardware_access),
-            summary = if (ok("devtmpfs")) context.getString(R.string.hardware_access_description)
-                else context.getString(R.string.hardware_access_not_supported),
+            summary = when {
+                state.unprivileged -> context.getString(R.string.not_available_unprivileged)
+                ok("devtmpfs") -> context.getString(R.string.hardware_access_description)
+                else -> context.getString(R.string.hardware_access_not_supported)
+            },
             checked = state.enableHwAccess,
-            enabled = ok("devtmpfs"),
+            enabled = ok("devtmpfs") && !state.unprivileged,
             onCheckedChange = { on ->
                 clearFocus()
                 if (on) showHwAccessDialog = true else onStateChange(state.copy(enableHwAccess = false))
             }
-        )
-        GroupDivider()
-        SwitchItem(
-            icon = Icons.Default.Layers,
-            title = context.getString(R.string.enable_virgl),
-            summary = if (termux) context.getString(R.string.enable_virgl_description)
-                else context.getString(R.string.termux_not_installed),
-            checked = state.enableVirgl,
-            enabled = termux,
-            onCheckedChange = { clearFocus(); onStateChange(state.copy(enableVirgl = it)) }
-        )
-        GroupDivider()
-        SwitchItem(
-            icon = Icons.AutoMirrored.Filled.VolumeUp,
-            title = context.getString(R.string.enable_pulseaudio),
-            summary = if (termux) context.getString(R.string.enable_pulseaudio_description)
-                else context.getString(R.string.termux_not_installed),
-            checked = state.enablePulseaudio,
-            enabled = termux,
-            onCheckedChange = { clearFocus(); onStateChange(state.copy(enablePulseaudio = it)) }
         )
     }
 
@@ -403,41 +403,6 @@ fun ContainerConfigForm(
         }
         GroupDivider()
 
-        val cpuLimit = state.cpuQuota.toFloat() / ResourceLimits.CPU_PERIOD_US
-        val shownCpu = rememberWhileOn(cpuLimit, cpuLimit > 0)
-        SwitchItem(
-            icon = Icons.Default.Speed,
-            title = context.getString(R.string.limit_cpu),
-            summary = when {
-                !ok("cpu_limit") -> context.getString(R.string.limit_not_supported, context.getString(R.string.limit_cpu_requirement))
-                cpuLimit > 0 -> context.getString(R.string.limit_cpu_on, ResourceLimits.formatCores(context, cpuCores.toFloat()))
-                else -> context.getString(R.string.limit_cpu_off, ResourceLimits.formatCores(context, cpuCores.toFloat()))
-            },
-            checked = cpuLimit > 0,
-            enabled = ok("cpu_limit"),
-            onCheckedChange = { on ->
-                clearFocus()
-                // Half the device, as for memory. Always a multiple of half a core.
-                val half = (cpuCores / 2f).coerceAtLeast(0.5f)
-                onStateChange(state.copy(cpuQuota = if (on) (half * ResourceLimits.CPU_PERIOD_US).toLong() else 0))
-            }
-        )
-        AnimatedVisibility(visible = cpuLimit > 0) {
-            LimitSlider(
-                value = shownCpu.coerceIn(0.5f, cpuCores.toFloat()),
-                valueRange = 0.5f..cpuCores.toFloat(),
-                minLabel = ResourceLimits.formatCores(context, 0.5f),
-                valueLabel = ResourceLimits.formatCores(context, shownCpu),
-                maxLabel = ResourceLimits.formatCores(context, cpuCores.toFloat()),
-                onValueChange = {
-                    // Half-core steps
-                    val snapped = ((it * 2).roundToInt() / 2f).coerceIn(0.5f, cpuCores.toFloat())
-                    onStateChange(state.copy(cpuQuota = (snapped * ResourceLimits.CPU_PERIOD_US).toLong()))
-                }
-            )
-        }
-        GroupDivider()
-
         // Its own flag, not pidsLimit > 0: emptying the field while retyping a
         // number must not flip the switch off and fold the field away mid-edit.
         var pidsOn by rememberSaveable { mutableStateOf(state.pidsLimit > 0) }
@@ -485,10 +450,67 @@ fun ContainerConfigForm(
                 )
             }
         }
+        GroupDivider()
+
+        val cpuLimit = state.cpuQuota.toFloat() / ResourceLimits.CPU_PERIOD_US
+        val shownCpu = rememberWhileOn(cpuLimit, cpuLimit > 0)
+        SwitchItem(
+            icon = Icons.Default.Speed,
+            title = context.getString(R.string.limit_cpu),
+            summary = when {
+                !ok("cpu_limit") -> context.getString(R.string.limit_not_supported, context.getString(R.string.limit_cpu_requirement))
+                cpuLimit > 0 -> context.getString(R.string.limit_cpu_on, ResourceLimits.formatCores(context, cpuCores.toFloat()))
+                else -> context.getString(R.string.limit_cpu_off, ResourceLimits.formatCores(context, cpuCores.toFloat()))
+            },
+            checked = cpuLimit > 0,
+            enabled = ok("cpu_limit"),
+            onCheckedChange = { on ->
+                clearFocus()
+                // Half the device, as for memory. Always a multiple of half a core.
+                val half = (cpuCores / 2f).coerceAtLeast(0.5f)
+                onStateChange(state.copy(cpuQuota = if (on) (half * ResourceLimits.CPU_PERIOD_US).toLong() else 0))
+            }
+        )
+        AnimatedVisibility(visible = cpuLimit > 0) {
+            LimitSlider(
+                value = shownCpu.coerceIn(0.5f, cpuCores.toFloat()),
+                valueRange = 0.5f..cpuCores.toFloat(),
+                minLabel = ResourceLimits.formatCores(context, 0.5f),
+                valueLabel = ResourceLimits.formatCores(context, shownCpu),
+                maxLabel = ResourceLimits.formatCores(context, cpuCores.toFloat()),
+                onValueChange = {
+                    // Half-core steps
+                    val snapped = ((it * 2).roundToInt() / 2f).coerceIn(0.5f, cpuCores.toFloat())
+                    onStateChange(state.copy(cpuQuota = (snapped * ResourceLimits.CPU_PERIOD_US).toLong()))
+                }
+            )
+        }
+        GroupDivider()
+        NavRow(
+            icon = Icons.Default.PushPin,
+            title = context.getString(R.string.limit_pin),
+            value = if (ok("cpu_pinning")) ResourceLimits.pinLabel(context, state.cpusetCpus) else null,
+            summary = when {
+                !ok("cpu_pinning") -> context.getString(R.string.limit_not_supported, context.getString(R.string.limit_pin_requirement))
+                state.cpusetCpus.isEmpty() -> context.getString(R.string.limit_pin_off)
+                else -> null
+            },
+            enabled = ok("cpu_pinning"),
+            onClick = { clearFocus(); onOpenPage(ConfigPage.Cores) }
+        )
     }
 
     GroupHeader(context.getString(R.string.cat_security))
     SettingsGroup {
+        if (showTypeRow) {
+            NavRow(
+                icon = Icons.Default.Shield,
+                title = context.getString(R.string.ctype_title),
+                value = context.getString(if (state.unprivileged) R.string.unprivileged_option else R.string.privileged_option),
+                onClick = { onOpenPage(ConfigPage.Unprivileged) }
+            )
+            GroupDivider()
+        }
         SwitchItem(
             icon = Icons.Default.Security,
             title = context.getString(R.string.selinux_permissive),
@@ -520,10 +542,13 @@ fun ContainerConfigForm(
         SwitchItem(
             icon = Icons.Default.Cyclone,
             title = context.getString(R.string.force_cgroupv1),
-            summary = if (ok("cgroup2")) context.getString(R.string.force_cgroupv1_description)
-                else context.getString(R.string.force_cgroupv1_not_supported),
+            summary = when {
+                state.unprivileged -> context.getString(R.string.not_available_unprivileged)
+                ok("cgroup2") -> context.getString(R.string.force_cgroupv1_description)
+                else -> context.getString(R.string.force_cgroupv1_not_supported)
+            },
             checked = state.forceCgroupv1,
-            enabled = ok("cgroup2"),
+            enabled = ok("cgroup2") && !state.unprivileged,
             onCheckedChange = { clearFocus(); onStateChange(state.copy(forceCgroupv1 = it)) }
         )
         GroupDivider()
@@ -536,48 +561,50 @@ fun ContainerConfigForm(
         )
     }
 
-    GroupHeader(context.getString(R.string.privileged_mode))
-    SettingsGroup {
-        SwitchItem(
-            title = "nomask",
-            titleFontFamily = JetBrainsMono,
-            summary = context.getString(R.string.privileged_nomask_desc),
-            checked = state.privilegedNomask,
-            onCheckedChange = { clearFocus(); onStateChange(state.withPrivilegedFlag("nomask", it)) }
-        )
-        GroupDivider()
-        SwitchItem(
-            title = "nocaps",
-            titleFontFamily = JetBrainsMono,
-            summary = context.getString(R.string.privileged_nocaps_desc),
-            checked = state.privilegedNocaps,
-            onCheckedChange = { clearFocus(); onStateChange(state.withPrivilegedFlag("nocaps", it)) }
-        )
-        GroupDivider()
-        SwitchItem(
-            title = "noseccomp",
-            titleFontFamily = JetBrainsMono,
-            summary = context.getString(R.string.privileged_noseccomp_desc),
-            checked = state.privilegedNoseccomp,
-            onCheckedChange = { clearFocus(); onStateChange(state.withPrivilegedFlag("noseccomp", it)) }
-        )
-        GroupDivider()
-        SwitchItem(
-            title = "shared",
-            titleFontFamily = JetBrainsMono,
-            summary = context.getString(R.string.privileged_shared_desc),
-            checked = state.privilegedShared,
-            onCheckedChange = { clearFocus(); onStateChange(state.withPrivilegedFlag("shared", it)) }
-        )
-        GroupDivider()
-        NavRow(
-            icon = Icons.Default.GppMaybe,
-            title = context.getString(R.string.privileged_mode),
-            value = state.privileged.ifEmpty { null },
-            summary = if (state.privileged.isEmpty()) context.getString(R.string.not_configured) else null,
-            valueFontFamily = JetBrainsMono,
-            onClick = { onOpenPage(ConfigPage.Privileged) }
-        )
+    if (!state.unprivileged) {
+        GroupHeader(context.getString(R.string.privileged_mode))
+        SettingsGroup {
+            SwitchItem(
+                title = "nomask",
+                titleFontFamily = JetBrainsMono,
+                summary = context.getString(R.string.privileged_nomask_desc),
+                checked = state.privilegedNomask,
+                onCheckedChange = { clearFocus(); onStateChange(state.withPrivilegedFlag("nomask", it)) }
+            )
+            GroupDivider()
+            SwitchItem(
+                title = "nocaps",
+                titleFontFamily = JetBrainsMono,
+                summary = context.getString(R.string.privileged_nocaps_desc),
+                checked = state.privilegedNocaps,
+                onCheckedChange = { clearFocus(); onStateChange(state.withPrivilegedFlag("nocaps", it)) }
+            )
+            GroupDivider()
+            SwitchItem(
+                title = "noseccomp",
+                titleFontFamily = JetBrainsMono,
+                summary = context.getString(R.string.privileged_noseccomp_desc),
+                checked = state.privilegedNoseccomp,
+                onCheckedChange = { clearFocus(); onStateChange(state.withPrivilegedFlag("noseccomp", it)) }
+            )
+            GroupDivider()
+            SwitchItem(
+                title = "shared",
+                titleFontFamily = JetBrainsMono,
+                summary = context.getString(R.string.privileged_shared_desc),
+                checked = state.privilegedShared,
+                onCheckedChange = { clearFocus(); onStateChange(state.withPrivilegedFlag("shared", it)) }
+            )
+            GroupDivider()
+            NavRow(
+                icon = Icons.Default.GppMaybe,
+                title = context.getString(R.string.privileged_mode),
+                value = state.privileged.ifEmpty { null },
+                summary = if (state.privileged.isEmpty()) context.getString(R.string.not_configured) else null,
+                valueFontFamily = JetBrainsMono,
+                onClick = { onOpenPage(ConfigPage.Privileged) }
+            )
+        }
     }
 
     GroupHeader(context.getString(R.string.cat_advanced))
@@ -617,7 +644,7 @@ fun ContainerConfigForm(
                     leadingIcon = Icons.Default.Terminal,
                     keyboardType = KeyboardType.Uri
                 )
-                AnimatedVisibility(visible = !state.enableHwAccess) {
+                AnimatedVisibility(visible = !state.enableHwAccess && !state.unprivileged) {
                     // Whitelist of raw disks. Comma separated /dev paths; empty = none.
                     val blockError = state.devBlock.isNotEmpty() && !Regex("^/dev/[^,\\s]+(,/dev/[^,\\s]+)*$").matches(state.devBlock)
                     MonoField(

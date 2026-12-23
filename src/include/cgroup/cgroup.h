@@ -22,13 +22,16 @@ int ds_cgroup_attach(const char *container_name);
 /* Remove the entire /sys/fs/cgroup/droidspaces/<name>/ subtree on stop. */
 void ds_cgroup_cleanup_container(const char *container_name);
 void ds_cgroup_setup(struct ds_config *cfg);
-void ds_cgroup_join(const char *container_name);
+void ds_cgroup_join(const char *container_name, pid_t pid);
+void ds_cgroup_join_monitors(void);
 
 /* limits.c */
 void ds_cgroup_apply_limits(struct ds_config *cfg);
 void ds_cgroup_get_limits(const char *container_name, long long *mem,
                           long long *cpu_quota, long long *cpu_period,
                           long long *pids, int *swap_capped);
+void ds_cgroup_get_cpuset(const char *container_name, const char *want,
+                          char *buf, size_t size);
 
 /* mount.c */
 int setup_cgroups(int is_systemd, int force_cgroupv1);

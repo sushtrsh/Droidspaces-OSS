@@ -21,7 +21,6 @@
     <string name="backend_installed">Backend: Nakainstall</string>
     <string name="backend_update_available">Backend: May update na available</string>
     <string name="backend_not_installed">Backend: Hindi nakainstall</string>
-    <string name="backend_corrupted">Backend: Corrupted</string>
     <string name="root_unavailable">Hindi available ang root access.</string>
     <string name="grant_root_message">Magbigay ng root access upang patuloy na galugarin ang droidspaces !</string>
     <string name="unknown">Hindi alam</string>
@@ -111,7 +110,6 @@
     <string name="save_changes">I-save ang mga Pagbabago</string>
     <string name="failed_to_update_config">Nabigong i-update ang configuration</string>
     <string name="container_setup">Container Setup</string>
-    <string name="container_information">Impormasyon ng Container</string>
     <string name="container_name_label">Pangalan ng Container *</string>
     <string name="container_name_placeholder" translatable="false">my-container</string>
     <string name="hostname_placeholder">Iwanang walang laman para sa default</string>
@@ -185,7 +183,6 @@
     <string name="sparse_images_description">Ang sparse image ay lumilikha ng dedikadong ext4 filesystem image file na naka-mount bilang loop device, na nagbibigay ng mas mahusay na isolation at compatibility.</string>
     <string name="use_sparse_image">Gumamit ng Sparse Image</string>
     <string name="use_sparse_image_description">Gumawa ng container sa isang sparse image file</string>
-    <string name="image_size">Laki ng Image</string>
     <string name="size_required">Kinakailangan ang laki</string>
     <string name="invalid_number">Hindi wastong numero</string>
     <string name="minimum_size_4gb">Ang minimum na laki ay 4 GB</string>

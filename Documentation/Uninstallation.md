@@ -8,9 +8,11 @@ keywords: uninstall, droidspaces, remove, android, delete, rootfs, cleanup, cont
 
 # Uninstallation
 
+This page undoes the [Android installation](Installation-Android.md) or the [Linux installation](Installation-Linux.md): your containers, the backend and its data, the boot module or daemon unit, and the app or binary.
+
 ## Android
 
-Uninstalling the app removes only the app. The backend, the boot module and every container stay under `/data/local/Droidspaces`, and containers keep running. That is by design, so an app update or reinstall never touches your containers. To remove everything:
+Uninstalling the app removes only the app. The backend and every container stay under `/data/local/Droidspaces`, the boot module stays in `/data/adb/modules/droidspaces`, and containers keep running. That is by design, so an app update or reinstall never touches your containers. To remove everything:
 
 1. In the **Containers** tab, stop each container, then press and hold its card and choose **Uninstall Container**. This deletes the container's rootfs and settings. Repeat for every container.
 2. In a root shell, Termux with `su` or any other, delete the backend and its data:
@@ -30,9 +32,9 @@ Rootfs tarballs the app downloaded are still in your Downloads folder.
 ## Linux
 
 ```bash
-sudo droidspaces stop --name=a,b,c       # every running container
-sudo systemctl disable --now droidspaces  # if you installed the daemon unit
-sudo rm -f /etc/systemd/system/droidspaces.service
+sudo droidspaces stop --all               # every running container
+sudo systemctl disable --now droidspaces droidspaces-containers  # the units you installed
+sudo rm -f /etc/systemd/system/droidspaces.service /etc/systemd/system/droidspaces-containers.service
 sudo systemctl daemon-reload
 sudo rm -rf /var/lib/Droidspaces
 sudo apt remove droidspaces               # if installed from the .deb
@@ -43,4 +45,4 @@ Rootfs directories and images you created yourself are wherever you put them.
 
 ---
 
-Previous: [NixOS](Nix-NixOS.md) | Back to the start: [Android installation](Installation-Android.md)
+Previous: [Networking from zero](Networking-From-Zero.md)

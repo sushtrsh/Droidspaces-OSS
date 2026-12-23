@@ -50,6 +50,52 @@ class Limits(DsTest):
         self.assertEqual(c.sh("cat /sys/fs/cgroup/pids.max"), "50")
         self.assertEqual(c.info()["pids_limit"], 50)
 
+    def test_cpuset_cpus(self):
+        cpu = str(max(os.sched_getaffinity(0)))
+        c = self.container("cpuset", f"--cpuset-cpus={cpu}")
+        self.assertEqual(c.cgroup("cpuset.cpus"), cpu)
+        self.assertEqual(c.info()["cpuset_cpus"], cpu)
+        self.assertEqual(c.saved_config()["cpuset_cpus"], cpu)
+        # init, a run session and an enter session all sit in the pinned cgroup
+        allowed = "awk '/^Cpus_allowed_list/ {print \"PIN=\" $2}' /proc/%s/status"
+        self.assertEqual(c.sh(allowed % "1"), "PIN=" + cpu)
+        self.assertEqual(c.sh(allowed % "self"), "PIN=" + cpu)
+        out, code = c.enter(allowed % "self")
+        self.assertEqual(code, 0)
+        self.assertIn("\nPIN=" + cpu + "\n", out)
+        c.restart("--cpuset-cpus=")
+        self.assertEqual(c.info()["cpuset_cpus"], "")
+        self.assertNotIn("cpuset_cpus", c.saved_config())
+
+    def test_a_pinned_container_sees_only_its_cores(self):
+        cpus = sorted(os.sched_getaffinity(0))[-2:]
+        if len(cpus) < 2:
+            self.skipTest("needs two CPUs")
+        c = self.container("cpuset-view", f"--cpuset-cpus={cpus[0]},{cpus[1]}")
+        # Every view numbers them from 0, as LXCFS does for /proc/cpuinfo
+        view = (
+            "nproc; grep -c ^processor /proc/cpuinfo; grep -c '^cpu[0-9]' /proc/stat; "
+            "cat /sys/devices/system/cpu/online; ls -d /sys/devices/system/cpu/cpu[0-9]* | wc -l"
+        )
+        self.assertEqual(c.sh(view).split(), ["2", "2", "2", "0-1", "2"])
+        # The app shows CPU usage against this share of the host, so two busy pinned
+        # cores read as full and not as 2/N
+        entry = [e for e in ds_json("show")["running"] if e["name"] == c.name][0]
+        n = os.cpu_count()
+        self.assertEqual(entry["cpu_limit_permill"], 0 if n <= 2 else 2 * 1000 // n)
+        # A CPU limit takes that many of the pinned CPUs
+        c.restart("--cpus=1")
+        self.assertEqual(c.sh(view).split(), ["1", "1", "1", "0", "1"])
+        allowed = "awk '/^Cpus_allowed_list/ {print $2}' /proc/self/status"
+        self.assertEqual(c.sh(allowed), str(cpus[0]))
+
+    def test_cpuset_cpus_the_kernel_refuses_is_skipped(self):
+        # Skipped with a warning like any other limit, never a failed start
+        # Past any kernel's NR_CPUS: cgroup2 takes any possible CPU, online or not
+        c = self.container("cpuset-absent", "--cpuset-cpus=100000")
+        self.assertIsNotNone(c.pid())
+        self.assertEqual(c.info()["cpuset_cpus"], "")
+
     def test_minimums_are_enforced(self):
         c = self.container("limits-bad", start=False)
         self.assertEqual(c.start("--memory=1M", expect=None).returncode, 1)
@@ -69,6 +115,10 @@ class Limits(DsTest):
         self.assertTrue(path.is_dir())
         c.stop()
         self.assertFalse(path.exists())
+
+    def test_it_can_limit_cgroups_of_its_own(self):
+        # What systemd and Docker do inside: no limit on us, one on a cgroup below
+        self.assert_own_limits_work(self.container("cgown"))
 
     def test_force_cgroupv1_is_accepted_on_a_v2_host(self):
         c = self.container("cgv1", start=False)

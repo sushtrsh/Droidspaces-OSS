@@ -294,7 +294,7 @@ cmd_migrate() {
     log "[3/5] Mounting sparse image..."
     _mkdir "$ROOTFS_SPARSE"
     chcon u:object_r:vold_data_file:s0 "$ROOTFS_IMG" 2>/dev/null || true
-    if ! _mount -t ext4 -o loop,rw,noatime,nodiratime,data=ordered,commit=30 \
+    if ! _mount -t ext4 -o loop,rw,nosuid,nodev,noatime,nodiratime,data=ordered,commit=30 \
             "$ROOTFS_IMG" "$ROOTFS_SPARSE"; then
         exit 1
     fi
@@ -326,6 +326,10 @@ cmd_migrate() {
         exit 1
     }
 
+    # NixOS marks /var/empty immutable, so not even root can delete it as it is. A mount
+    # left under here would let chattr unprotect host files, so then leave the flags alone.
+    { [ -z "$BB" ] || "$BB" grep -qF " $backup_dir/" /proc/mounts ||
+        "$BB" chattr -R -ia "$backup_dir"; } >/dev/null 2>&1
     _rm -rf "$backup_dir"
     trap - EXIT
 
@@ -444,7 +448,7 @@ cmd_resize() {
     local verify_dir
     verify_dir="$(dirname "$RESIZE_IMG")/.resize_verify_$$"
     _mkdir "$verify_dir"
-    if _mount -t ext4 -o loop,ro "$RESIZE_IMG" "$verify_dir" 2>/dev/null; then
+    if _mount -t ext4 -o loop,ro,nosuid,nodev "$RESIZE_IMG" "$verify_dir" 2>/dev/null; then
         _umount "$verify_dir" 2>/dev/null
         _rm -rf "$verify_dir"
         log "    Mount verification passed ✓"

@@ -46,9 +46,13 @@ static void parse_bind_mounts(const char *value, struct ds_config *cfg) {
   safe_strncpy(copy, value, sizeof(copy));
   char *saveptr;
   for (char *tok = strtok_r(copy, ",", &saveptr); tok;
-       tok = strtok_r(NULL, ",", &saveptr))
-    if (ds_parse_bind_spec(tok, cfg, err, sizeof(err)) < 0)
+       tok = strtok_r(NULL, ",", &saveptr)) {
+    int r = ds_parse_bind_spec(tok, cfg, err, sizeof(err));
+    if (r == DS_BIND_BAD_OPTION)
+      safe_strncpy(cfg->bind_bad, err, sizeof(cfg->bind_bad));
+    else if (r < 0)
       ds_warn("config: %s - skipping", err);
+  }
 }
 
 /* A key parsed here must also be written by ds_config_serialize_known() in
@@ -183,6 +187,8 @@ int ds_config_load_file(FILE *f, struct ds_config *cfg) {
       cfg->allow_swap = parse_bool(val);
     } else if (strcmp(key, "volatile_mode") == 0) {
       cfg->volatile_mode = parse_bool(val);
+    } else if (strcmp(key, "unprivileged") == 0) {
+      cfg->unprivileged = parse_bool(val);
     } else if (strcmp(key, "force_cgroupv1") == 0) {
       cfg->force_cgroupv1 = parse_bool(val);
     } else if (strcmp(key, "block_nested_ns") == 0) {
@@ -212,6 +218,13 @@ int ds_config_load_file(FILE *f, struct ds_config *cfg) {
         cfg->pids_limit = v;
       else
         ds_warn("config: ignoring invalid pids_limit '%s'", val);
+    } else if (strcmp(key, "cpuset_cpus") == 0) {
+      if (ds_valid_cpu_list(val))
+        safe_strncpy(cfg->cpuset_cpus, val, sizeof(cfg->cpuset_cpus));
+      else
+        ds_warn("config: ignoring cpuset_cpus '%s', expected CPU numbers and "
+                "ranges under %d characters",
+                val, DS_CPUSET_LEN);
     } else if (strcmp(key, "privileged") == 0) {
       if (parse_privileged(val, cfg) < 0)
         ds_warn("config: privileged mode off until the tag is fixed");
@@ -230,8 +243,13 @@ int ds_config_load_file(FILE *f, struct ds_config *cfg) {
       cfg->foreground = parse_bool(val);
     } else if (strcmp(key, "pidfile") == 0) {
     } else if (strcmp(key, "env_file") == 0) {
-      if (strstr(val, "..") ||
-          (val[0] == '/' && !is_subpath(get_workspace_dir(), val))) {
+      /* Any path, as with -E: whoever writes this file can already bind the
+       * host's / into the container, so a workspace-only rule guarded
+       * nothing and only made a -E file outside it vanish after one start. */
+      if (!validate_bind_destination(val)) {
+        ds_warn("config: ignoring env_file '%s': it must be an absolute path "
+                "with no '.' or '..'",
+                val);
         continue;
       }
       safe_strncpy(cfg->env_file, val, sizeof(cfg->env_file));
